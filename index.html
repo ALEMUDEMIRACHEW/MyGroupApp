@@ -2,28 +2,30 @@ const supabaseUrl = 'https://rntxwnovbkmnqiylvqnq.supabase.co';
 const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJudHh3bm92YmttbnFpeWx2cW5xIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAxOTIwMjEsImV4cCI6MjA4NTc2ODAyMX0.QpO8mXj4rx0uJRyUM94YyIzm0pPRgl00DQvePOIrF04';
 const _supabase = supabase.createClient(supabaseUrl, supabaseKey);
 
-// This runs as soon as the page loads
+// This function manages which page logic to run
 window.onload = () => {
-    // CHECK: Are we on the Home Page?
+    // 1. Logic for Index Page (Dashboard)
     if (document.getElementById('memberList')) {
-        console.log("On Dashboard");
         fetchMembers();
         fetchAnnouncement();
     } 
     
-    // CHECK: Are we on the Profile Page?
+    // 2. Logic for Profile Page (Detail View)
     if (document.getElementById('profileDetail')) {
-        console.log("On Profile Page");
         const params = new URLSearchParams(window.location.search);
         const id = params.get('id');
-        if (id) fetchSingleMember(id);
+        if (id) {
+            fetchSingleMember(id);
+        } else {
+            document.getElementById('profileDetail').innerHTML = "No member selected.";
+        }
     }
 };
 
 // --- DASHBOARD FUNCTIONS ---
 
 async function fetchMembers() {
-    let { data: members, error } = await _supabase.from('members').select('*').order('name', { ascending: true });
+    let { data: members } = await _supabase.from('members').select('*').order('name', { ascending: true });
     if (members) {
         displayMembers(members);
         const headcount = document.getElementById('headcount');
@@ -33,6 +35,7 @@ async function fetchMembers() {
 
 function displayMembers(members) {
     const list = document.getElementById('memberList');
+    if (!list) return;
     list.innerHTML = "";
     members.forEach(m => {
         const li = document.createElement('li');
@@ -49,22 +52,27 @@ function displayMembers(members) {
 }
 
 async function addMember() {
+    // Getting elements
     const submitBtn = document.getElementById('submitBtn');
-    const btnText = document.getElementById('btnText');
-    const btnSpinner = document.getElementById('btnSpinner');
-    const fileInput = document.getElementById('photoFile');
     const nameInput = document.getElementById('nameInput');
+    const roleInput = document.getElementById('roleInput');
+    
+    // Safety check
+    if (!nameInput || !nameInput.value) {
+        alert("Please enter a name");
+        return;
+    }
 
-    if (!nameInput.value) { alert("Please enter a name"); return; }
-
-    // Loading State
-    if (btnText) btnText.style.display = 'none';
-    if (btnSpinner) btnSpinner.style.display = 'inline-block';
+    // Set loading state
     submitBtn.disabled = true;
+    if (document.getElementById('btnText')) document.getElementById('btnText').style.display = 'none';
+    if (document.getElementById('btnSpinner')) document.getElementById('btnSpinner').style.display = 'inline-block';
 
     let photoUrl = 'https://via.placeholder.com/150';
-    const file = fileInput.files[0];
+    const fileInput = document.getElementById('photoFile');
+    const file = fileInput ? fileInput.files[0] : null;
 
+    // Upload Image
     if (file) {
         const fileName = `${Date.now()}_${file.name}`;
         const { error: uploadError } = await _supabase.storage.from('profile-photos').upload(fileName, file);
@@ -74,21 +82,22 @@ async function addMember() {
         }
     }
 
+    // Prepare data for Database
     const payload = {
         name: nameInput.value,
-        role: document.getElementById('roleInput').value,
-        age: document.getElementById('ageInput').value,
-        location: document.getElementById('locationInput').value,
+        role: roleInput ? roleInput.value : 'Member',
+        age: document.getElementById('ageInput')?.value || null,
+        location: document.getElementById('locationInput')?.value || null,
         photo_url: photoUrl
     };
 
     const { error } = await _supabase.from('members').insert([payload]);
 
     if (error) {
-        alert("Error: " + error.message);
+        alert("Error saving: " + error.message);
+        submitBtn.disabled = false;
     } else {
-        // Clear form and refresh
-        location.reload(); 
+        location.reload(); // Refresh the page to show the new member
     }
 }
 
@@ -98,7 +107,7 @@ async function fetchSingleMember(id) {
     const { data, error } = await _supabase.from('members').select('*').eq('id', id).single();
     const container = document.getElementById('profileDetail');
     
-    if (data) {
+    if (data && container) {
         container.innerHTML = `
             <img src="${data.photo_url}" class="large-avatar">
             <h1>${data.name}</h1>
@@ -111,28 +120,29 @@ async function fetchSingleMember(id) {
             </div>
             <button onclick="deleteMemberAndBack(${data.id})" class="btn-danger">Delete Profile</button>
         `;
-    } else {
-        container.innerHTML = "<p>Member not found.</p>";
     }
 }
 
 async function deleteMemberAndBack(id) {
-    if (confirm("Permanently delete this member?")) {
+    if (confirm("Delete this member permanently?")) {
         await _supabase.from('members').delete().eq('id', id);
         window.location.href = 'index.html';
     }
 }
 
-// --- ANNOUNCEMENTS ---
+// --- ANNOUNCEMENT FUNCTIONS ---
+
 async function fetchAnnouncement() {
     let { data } = await _supabase.from('announcements').select('*').order('id', { ascending: false }).limit(1);
     const display = document.getElementById('announcementDisplay');
-    if (data && data.length > 0 && display) display.innerText = data[0].content;
+    if (data && data.length > 0 && display) {
+        display.innerText = data[0].content;
+    }
 }
 
 async function updateAnnouncement() {
-    const val = document.getElementById('announcementInput').value;
-    if (!val) return;
-    await _supabase.from('announcements').insert([{ content: val }]);
+    const input = document.getElementById('announcementInput');
+    if (!input || !input.value) return;
+    await _supabase.from('announcements').insert([{ content: input.value }]);
     location.reload();
 }
